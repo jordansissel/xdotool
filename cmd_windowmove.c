@@ -92,7 +92,7 @@ int cmd_windowmove(context_t *context) {
     windowmove.flags |= WINDOWMOVE_Y_CURRENT;
   } else {
     /* Use percentage if given a percent. */
-    if (strchr(context->argv[0], '%')) {
+    if (strchr(context->argv[1], '%')) {
         is_height_percent = 1;
     } else {
         windowmove.y = (int)strtol(context->argv[1], NULL, 0);
