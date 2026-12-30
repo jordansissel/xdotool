@@ -26,6 +26,7 @@
 #include <X11/Xatom.h>
 #include <X11/Xresource.h>
 #include <X11/Xutil.h>
+#include <X11/extensions/XInput.h>
 #include <X11/extensions/XTest.h>
 #include <X11/extensions/Xinerama.h>
 #include <X11/keysym.h>
@@ -1767,12 +1768,42 @@ void _xdo_send_modifier(const xdo_t *xdo, int modmask, int is_press) {
   XFreeModifiermap(modifiers);
 }
 
+/* Get the keys held down on real keyboards. XQueryKeymap can't tell us this,
+ * because it also follows the events we send with XTEST. */
+static void _xdo_get_user_keymap(const xdo_t *xdo, char keymap[32]) {
+  int i, j, k, dummy, ndevices;
+
+  memset(keymap, 0, 32);
+  if (!XQueryExtension(xdo->xdpy, INAME, &dummy, &dummy, &dummy))
+    return;
+
+  XDeviceInfo *devices = XListInputDevices(xdo->xdpy, &ndevices);
+  for (i = 0; i < ndevices; i++) {
+    if (devices[i].use != IsXExtensionKeyboard || strstr(devices[i].name, "XTEST"))
+      continue;
+    XDevice *device = XOpenDevice(xdo->xdpy, devices[i].id);
+    XDeviceState *state = XQueryDeviceState(xdo->xdpy, device);
+    XInputClass *input = state->data;
+    for (j = 0; j < state->num_classes; j++) {
+      if (input->class == KeyClass) {
+        for (k = 0; k < 32; k++)
+          keymap[k] |= ((XKeyState *)input)->keys[k];
+      }
+      input = (XInputClass *)((char *)input + input->length);
+    }
+    XFreeDeviceState(state);
+    XCloseDevice(xdo->xdpy, device);
+  }
+  XFreeDeviceList(devices);
+}
+
 int xdo_get_active_modifiers(const xdo_t *xdo, charcodemap_t **keys,
                                     int *nkeys) {
   /* For each keyboard device, if an active key is a modifier,
    * then add the keycode to the keycode list */
 
   char keymap[32]; /* keycode map: 256 bits */
+  char user_keymap[32];
   int keys_size = 10;
   int keycode = 0;
   int mod_index, mod_key;
@@ -1780,6 +1811,7 @@ int xdo_get_active_modifiers(const xdo_t *xdo, charcodemap_t **keys,
   *nkeys = 0;
   *keys = malloc(keys_size * sizeof(charcodemap_t));
 
+  _xdo_get_user_keymap(xdo, user_keymap);
   XQueryKeymap(xdo->xdpy, keymap);
 
   for (mod_index = ShiftMapIndex; mod_index <= Mod5MapIndex; mod_index++) {
@@ -1796,6 +1828,7 @@ int xdo_get_active_modifiers(const xdo_t *xdo, charcodemap_t **keys,
         memset(*keys + *nkeys, 0, sizeof(charcodemap_t));
 
         (*keys)[*nkeys].code = keycode;
+        (*keys)[*nkeys].held_by_user = (user_keymap[keycode / 8] & (1 << (keycode % 8))) != 0;
         (*nkeys)++;
 
         if (*nkeys == keys_size) {
@@ -1855,11 +1888,25 @@ int xdo_clear_active_modifiers(const xdo_t *xdo, Window window, charcodemap_t *a
   return ret;
 }
 
+static int _xdo_user_let_go(const xdo_t *xdo, const charcodemap_t *key) {
+  char user_keymap[32];
+  _xdo_get_user_keymap(xdo, user_keymap);
+  return key->held_by_user && !(user_keymap[key->code / 8] & (1 << (key->code % 8)));
+}
+
 int xdo_set_active_modifiers(const xdo_t *xdo, Window window, charcodemap_t *active_mods, int active_mods_n) {
   int ret = 0;
+  int i;
   unsigned int input_state = xdo_get_input_state(xdo);
-  xdo_send_keysequence_window_list_do(xdo, window, active_mods,
-                          active_mods_n, True, NULL, DEFAULT_DELAY);
+  for (i = 0; i < active_mods_n; i++) {
+    /* If the user let go of this key meanwhile, nobody would release it after us */
+    if (_xdo_user_let_go(xdo, &active_mods[i]))
+      continue;
+    _xdo_send_key(xdo, window, &active_mods[i], 0, True, DEFAULT_DELAY);
+    /* They may also let go between that check and our press */
+    if (_xdo_user_let_go(xdo, &active_mods[i]))
+      _xdo_send_key(xdo, window, &active_mods[i], 0, False, DEFAULT_DELAY);
+  }
   if (input_state & Button1MotionMask)
     ret = xdo_mouse_down(xdo, window, 1);
   if (!ret && input_state & Button2MotionMask)

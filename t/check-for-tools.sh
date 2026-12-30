@@ -20,3 +20,4 @@ fi
 need xwininfo
 need xdpyinfo
 need xprop
+need xinput

@@ -46,7 +46,7 @@ libnameflag() {
 
 extralibs() {
   case $uname in
-    CYGWIN_NT*) echo "-lrt -lxkbcommon -lXtst -lXinerama" ; ;;
+    CYGWIN_NT*) echo "-lrt -lxkbcommon -lXtst -lXi -lXinerama" ; ;;
     Linux|GNU/kFreeBSD|GNU) echo "-lrt" ;;
   esac
 }
