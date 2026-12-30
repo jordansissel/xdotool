@@ -66,6 +66,7 @@ typedef struct charcodemap {
    /** if this key need to be bound at runtime because it does not
     * exist in the current keymap, this will be set to 1. */
   int needs_binding;
+  int held_by_user; /** set to 1 if this key is held down on a real keyboard */
 } charcodemap_t;
 
 typedef enum {
@@ -826,7 +827,7 @@ int xdo_clear_active_modifiers(const xdo_t *xdo, Window window,
 /**
  * Send any events necessary to make these modifiers active.
  * This is useful if you just cleared the active modifiers and then wish
- * to restore them after.
+ * to restore them after. Keys the user has let go of since then stay up.
  */
 int xdo_set_active_modifiers(const xdo_t *xdo, Window window,
                              charcodemap_t *active_mods,

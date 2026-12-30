@@ -1046,7 +1046,8 @@ The order of operations if you hold shift while running 'xdotool key --clearmodi
 
 =item 3. Runs normal 'xdotool key a'
 
-=item 4. Restore shift key by sending 'key down' for shift
+=item 4. Restore shift key by sending 'key down' for shift, if you are still
+holding it
 
 =back
 
